@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>מערכת שיבוץ משמרות</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Assistant:wght@300;400;600;700;800&display=swap');
+        body { font-family: 'Assistant', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .tab-active { color: #2563eb; border-bottom: 2px solid #2563eb; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 pb-20">
+
+    <div id="app">
+        <!-- Header -->
+        <header class="bg-white border-b sticky top-0 z-50 p-4 flex justify-between items-center shadow-sm">
+            <h1 class="text-xl font-black text-blue-600 flex items-center gap-2">
+                <i data-lucide="calendar-range"></i> סידור עבודה
+            </h1>
+            <button onclick="exportToCSV()" class="bg-slate-100 p-2 rounded-full text-slate-600">
+                <i data-lucide="download" class="w-5 h-5"></i>
+            </button>
+        </header>
+
+        <!-- Main Content Area -->
+        <main id="content" class="p-4 max-w-md mx-auto">
+            <!-- התוכן ישתנה דינמית על ידי ה-JS -->
+        </main>
+
+        <!-- Bottom Navigation -->
+        <nav class="fixed bottom-0 left-0 right-0 bg-white border-t flex justify-around p-2 shadow-lg z-50">
+            <button onclick="switchTab('schedule')" id="btn-schedule" class="flex flex-col items-center p-2 transition-all">
+                <i data-lucide="calendar"></i><span class="text-[10px] font-bold">שיבוץ</span>
+            </button>
+            <button onclick="switchTab('employees')" id="btn-employees" class="flex flex-col items-center p-2 text-slate-400">
+                <i data-lucide="users"></i><span class="text-[10px] font-bold">צוות</span>
+            </button>
+            <button onclick="switchTab('constraints')" id="btn-constraints" class="flex flex-col items-center p-2 text-slate-400">
+                <i data-lucide="ban"></i><span class="text-[10px] font-bold">אילוצים</span>
+            </button>
+        </nav>
+    </div>
+
+    <script>
+        // --- DATA MANAGEMENT ---
+        let state = JSON.parse(localStorage.getItem('shift_state')) || {
+            employees: [],
+            constraints: [],
+            schedule: {}
+        };
+
+        function save() {
+            localStorage.setItem('shift_state', JSON.stringify(state));
+            render();
+        }
+
+        let activeTab = 'schedule';
+
+        // --- RENDER FUNCTIONS ---
+        function switchTab(tab) {
+            activeTab = tab;
+            document.querySelectorAll('nav button').forEach(btn => btn.classList.add('text-slate-400'));
+            document.querySelectorAll('nav button').forEach(btn => btn.classList.remove('text-blue-600', 'tab-active'));
+            document.getElementById('btn-' + tab).classList.add('text-blue-600', 'tab-active');
+            render();
+        }
+
+        function render() {
+            const container = document.getElementById('content');
+            lucide.createIcons();
+            
+            if (activeTab === 'employees') {
+                container.innerHTML = `
+                    <h2 class="font-bold text-lg mb-4">ניהול צוות</h2>
+                    <div class="flex gap-2 mb-6">
+                        <input id="emp-name" type="text" placeholder="שם עובד/ת..." class="flex-1 border p-3 rounded-xl shadow-sm outline-none">
+                        <button onclick="addEmployee()" class="bg-blue-600 text-white p-3 rounded-xl"><i data-lucide="plus"></i></button>
+                    </div>
+                    <div class="space-y-2">
+                        ${state.employees.map(emp => `
+                            <div class="bg-white p-4 rounded-xl border flex justify-between items-center shadow-sm">
+                                <span class="font-bold">${emp.name}</span>
+                                <button onclick="deleteEmployee('${emp.id}')" class="text-red-400"><i data-lucide="trash-2" class="w-5 h-5"></i></button>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            } else if (activeTab === 'constraints') {
+                container.innerHTML = `
+                    <h2 class="font-bold text-lg mb-4">אילוצים והיעדרויות</h2>
+                    <div class="bg-blue-50 p-4 rounded-2xl mb-6 space-y-3">
+                        <select id="const-emp" class="w-full p-3 rounded-xl border outline-none text-sm">
+                            <option value="">בחר עובד...</option>
+                            ${state.employees.map(e => `<option value="${e.id}">${e.name}</option>`).join('')}
+                        </select>
+                        <input id="const-date" type="date" class="w-full p-3 rounded-xl border outline-none text-sm">
+                        <button onclick="addConstraint()" class="w-full bg-blue-600 text-white p-3 rounded-xl font-bold">הוסף אילוץ</button>
+                    </div>
+                    <div class="space-y-2">
+                        ${state.constraints.map(c => {
+                            const emp = state.employees.find(e => e.id === c.empId);
+                            return `
+                                <div class="bg-white p-3 rounded-xl border flex justify-between items-center shadow-sm">
+                                    <div>
+                                        <div class="font-bold text-sm">${emp ? emp.name : 'עובד הוסר'}</div>
+                                        <div class="text-xs text-slate-500">${c.date}</div>
+                                    </div>
+                                    <button onclick="deleteConstraint('${c.id}')" class="text-slate-300"><i data-lucide="x-circle"></i></button>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                `;
+            } else {
+                // Schedule view
+                const dates = [];
+                for(let i=0; i<7; i++) {
+                    const d = new Date();
+                    d.setDate(d.getDate() + i);
+                    dates.push(d.toISOString().split('T')[0]);
+                }
+
+                container.innerHTML = `
+                    <h2 class="font-bold text-lg mb-4 text-center">שיבוץ לשבוע הקרוב</h2>
+                    <div class="space-y-4">
+                        ${dates.map(date => {
+                            const dayName = new Intl.DateTimeFormat('he-IL', {weekday: 'long'}).format(new Date(date));
+                            const dayAssignees = state.schedule[date]?.day || [];
+                            const nightAssignees = state.schedule[date]?.night || [];
+                            
+                            return `
+                                <div class="bg-white rounded-2xl border shadow-sm overflow-hidden">
+                                    <div class="bg-slate-50 p-3 border-b flex justify-between items-center">
+                                        <span class="font-black text-blue-900">${dayName}</span>
+                                        <span class="text-xs font-bold text-slate-400">${date.split('-').reverse().slice(0,2).join('.')}</span>
+                                    </div>
+                                    <div class="p-3 grid grid-cols-2 gap-3 text-center">
+                                        <div onclick="openPicker('${date}', 'day')" class="p-2 bg-blue-50/50 rounded-xl border border-blue-100 min-h-[60px]">
+                                            <div class="text-[10px] font-bold text-blue-500 mb-1 italic">☀️ בוקר</div>
+                                            <div class="text-xs font-bold">${dayAssignees.map(id => state.employees.find(e => e.id === id)?.name).join('<br>') || '+'}</div>
+                                        </div>
+                                        <div onclick="openPicker('${date}', 'night')" class="p-2 bg-indigo-50/50 rounded-xl border border-indigo-100 min-h-[60px]">
+                                            <div class="text-[10px] font-bold text-indigo-500 mb-1 italic">🌙 לילה</div>
+                                            <div class="text-xs font-bold">${nightAssignees.map(id => state.employees.find(e => e.id === id)?.name).join('<br>') || '+'}</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                `;
+            }
+            lucide.createIcons();
+        }
+
+        // --- LOGIC FUNCTIONS ---
+        function addEmployee() {
+            const name = document.getElementById('emp-name').value;
+            if(!name) return;
+            state.employees.push({ id: Date.now().toString(), name });
+            document.getElementById('emp-name').value = '';
+            save();
+        }
+
+        function deleteEmployee(id) {
+            state.employees = state.employees.filter(e => e.id !== id);
+            save();
+        }
+
+        function addConstraint() {
+            const empId = document.getElementById('const-emp').value;
+            const date = document.getElementById('const-date').value;
+            if(!empId || !date) return;
+            state.constraints.push({ id: Date.now().toString(), empId, date });
+            save();
+        }
+
+        function deleteConstraint(id) {
+            state.constraints = state.constraints.filter(c => c.id !== id);
+            save();
+        }
+
+        function openPicker(date, type) {
+            const empList = state.employees.map(emp => {
+                const isConstrained = state.constraints.some(c => c.empId === emp.id && c.date === date);
+                const isAssigned = (state.schedule[date]?.[type] || []).includes(emp.id);
+                return `
+                    <div onclick="toggleAssignment('${date}', '${type}', '${emp.id}')" 
+                         class="flex justify-between items-center p-4 border-b ${isConstrained ? 'bg-red-50 opacity-50' : ''}">
+                        <span class="font-bold ${isConstrained ? 'text-red-600' : ''}">${emp.name} ${isConstrained ? '(אילוץ)' : ''}</span>
+                        ${isAssigned ? '<i data-lucide="check-circle-2" class="text-blue-600"></i>' : '<div class="w-6 h-6 rounded-full border"></div>'}
+                    </div>
+                `;
+            }).join('');
+
+            const modal = document.createElement('div');
+            modal.id = "modal";
+            modal.className = "fixed inset-0 bg-black/60 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4";
+            modal.innerHTML = `
+                <div class="bg-white w-full max-w-sm rounded-t-3xl sm:rounded-3xl overflow-hidden animate-in slide-in-from-bottom duration-300">
+                    <div class="p-4 border-b flex justify-between items-center bg-blue-600 text-white">
+                        <span class="font-bold italic">בחירת עובד - ${type === 'day' ? 'בוקר' : 'לילה'}</span>
+                        <button onclick="this.closest('#modal').remove()"><i data-lucide="x"></i></button>
+                    </div>
+                    <div class="max-h-[60vh] overflow-y-auto">
+                        ${empList}
+                    </div>
+                    <div class="p-4 bg-slate-50">
+                        <button onclick="this.closest('#modal').remove()" class="w-full bg-blue-600 text-white p-3 rounded-xl font-bold">סיום</button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+            lucide.createIcons();
+        }
+
+        function toggleAssignment(date, type, empId) {
+            if (!state.schedule[date]) state.schedule[date] = { day: [], night: [] };
+            const list = state.schedule[date][type];
+            const index = list.indexOf(empId);
+            if (index > -1) list.splice(index, 1);
+            else list.push(empId);
+            save();
+            // Refresh modal internal view
+            const modal = document.getElementById('modal');
+            if(modal) {
+                modal.remove();
+                openPicker(date, type);
+            }
+        }
+
+        function exportToCSV() {
+            let csv = "\uFEFFתאריך,משמרת בוקר,משמרת לילה\n";
+            Object.keys(state.schedule).sort().forEach(date => {
+                const day = (state.schedule[date].day || []).map(id => state.employees.find(e => e.id === id)?.name).join('; ');
+                const night = (state.schedule[date].night || []).map(id => state.employees.find(e => e.id === id)?.name).join('; ');
+                csv += `${date},"${day}","${night}"\n`;
+            });
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = "shift_schedule.csv";
+            link.click();
+        }
+
+        // Init
+        switchTab('schedule');
+    </script>
+</body>
+</html>
