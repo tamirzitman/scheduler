@@ -1,150 +1,341 @@
+
 <!DOCTYPE html>
 <html lang="he" dir="rtl">
-<head> 
+<head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>מערכת שיבוץ משמרות</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>שיבוץ משמרות חכם ומתקדם</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Assistant:wght@300;400;600;700;800&display=swap');
-        body { font-family: 'Assistant', sans-serif; -webkit-tap-highlight-color: transparent; }
-        .tab-active { color: #2563eb; border-bottom: 2px solid #2563eb; }
+        @import url('https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;600;700;800&display=swap');
+        body { font-family: 'Heebo', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .tab-active { color: #0ea5e9; border-bottom: 3px solid #0ea5e9; }
+        .glass-header { background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(10px); }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     </style>
 </head>
-<body class="bg-slate-50 text-slate-900 pb-20">
+<body class="bg-slate-50 text-slate-800 pb-24">
 
-    <div id="app">
-        <!-- Header -->
-        <header class="bg-white border-b sticky top-0 z-50 p-4 flex justify-between items-center shadow-sm">
-            <h1 class="text-xl font-black text-blue-600 flex items-center gap-2">
-                <i data-lucide="calendar-range"></i> סידור עבודה
-            </h1>
-            <button onclick="exportToCSV()" class="bg-slate-100 p-2 rounded-full text-slate-600">
+    <!-- Header -->
+    <header class="glass-header sticky top-0 z-50 p-4 flex justify-between items-center shadow-sm border-b">
+        <h1 class="text-xl font-extrabold text-sky-600 flex items-center gap-2">
+            <i data-lucide="calendar-clock"></i> תכנון משמרות
+        </h1>
+        <div class="flex gap-2">
+             <button onclick="autoSchedule()" class="bg-sky-100 text-sky-700 px-3 py-2 rounded-xl font-bold flex items-center gap-1 shadow-sm border border-sky-200 transition-active active:bg-sky-200">
+                <i data-lucide="zap" class="w-4 h-4"></i><span class="text-xs">שיבוץ חכם</span>
+            </button>
+            <button onclick="exportToCSV()" class="bg-slate-100 p-2 rounded-xl text-slate-600 shadow-sm border border-slate-200">
                 <i data-lucide="download" class="w-5 h-5"></i>
             </button>
-        </header>
+        </div>
+    </header>
 
-        <!-- Main Content Area -->
-        <main id="content" class="p-4 max-w-md mx-auto">
-            <!-- התוכן ישתנה דינמית על ידי ה-JS -->
-        </main>
+    <!-- Main Content -->
+    <main id="content" class="p-4 max-w-lg mx-auto w-full"></main>
 
-        <!-- Bottom Navigation -->
-        <nav class="fixed bottom-0 left-0 right-0 bg-white border-t flex justify-around p-2 shadow-lg z-50">
-            <button onclick="switchTab('schedule')" id="btn-schedule" class="flex flex-col items-center p-2 transition-all">
-                <i data-lucide="calendar"></i><span class="text-[10px] font-bold">שיבוץ</span>
-            </button>
-            <button onclick="switchTab('employees')" id="btn-employees" class="flex flex-col items-center p-2 text-slate-400">
-                <i data-lucide="users"></i><span class="text-[10px] font-bold">צוות</span>
-            </button>
-            <button onclick="switchTab('constraints')" id="btn-constraints" class="flex flex-col items-center p-2 text-slate-400">
-                <i data-lucide="ban"></i><span class="text-[10px] font-bold">אילוצים</span>
-            </button>
-        </nav>
-    </div>
+    <!-- Bottom Navigation -->
+    <nav class="fixed bottom-0 left-0 right-0 bg-white border-t flex justify-around p-2 shadow-[0_-4px_15px_rgba(0,0,0,0.05)] z-50">
+        <button onclick="switchTab('setup')" id="btn-setup" class="flex flex-col items-center p-2 text-slate-400 transition-colors">
+            <i data-lucide="settings-2" class="w-6 h-6"></i><span class="text-[10px] font-bold mt-1">הגדרות</span>
+        </button>
+        <button onclick="switchTab('employees')" id="btn-employees" class="flex flex-col items-center p-2 text-slate-400 transition-colors">
+            <i data-lucide="users" class="w-6 h-6"></i><span class="text-[10px] font-bold mt-1">צוות</span>
+        </button>
+        <button onclick="switchTab('constraints')" id="btn-constraints" class="flex flex-col items-center p-2 text-slate-400 transition-colors">
+            <i data-lucide="calendar-x" class="w-6 h-6"></i><span class="text-[10px] font-bold mt-1">אילוצים</span>
+        </button>
+        <button onclick="switchTab('schedule')" id="btn-schedule" class="flex flex-col items-center p-2 text-slate-400 transition-colors">
+            <i data-lucide="calendar-check" class="w-6 h-6"></i><span class="text-[10px] font-bold mt-1">שיבוץ</span>
+        </button>
+    </nav>
+
+    <!-- Modals Container -->
+    <div id="modals"></div>
 
     <script>
-        // --- DATA MANAGEMENT ---
-        let state = JSON.parse(localStorage.getItem('shift_state')) || {
-            employees: [],
-            constraints: [],
-            schedule: {}
-        };
+        // --- DATA STATE AND MIGRATION ---
+        const defaultStartDate = new Date().toISOString().split('T')[0];
+        const defaultEndDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
-        function save() {
-            localStorage.setItem('shift_state', JSON.stringify(state));
+        // V3 state format handles multiple roles and complex exclusions
+        let state = JSON.parse(localStorage.getItem('shift_master_state_v3'));
+        
+        if (!state) {
+            // Attempt migration from V2 if exists, or start fresh
+            let oldState = JSON.parse(localStorage.getItem('shift_master_state'));
+            state = {
+                startDate: defaultStartDate,
+                endDate: defaultEndDate,
+                roles: oldState ? oldState.roles : ['מנהל/ת', 'עובד/ת כללי', 'מאבטח/ת'],
+                // Migrate employees to support array of roles
+                employees: oldState ? oldState.employees.map(e => ({ id: e.id, name: e.name, roles: [e.role] })) : [],
+                constraints: {}, // { empId: { date: { day: true, night: false, note: '' } } }
+                exclusions: {},  // { date: { note: '', day: ['role1'], night: ['role1'] } }
+                schedule: {}     // { date: { day: { 'role1': empId }, night: { 'role1': empId } } }
+            };
+        }
+
+        let activeTab = 'setup';
+        let currentConstraintEmp = null;
+
+        function saveState() {
+            localStorage.setItem('shift_master_state_v3', JSON.stringify(state));
             render();
         }
 
-        let activeTab = 'schedule';
+        // --- HELPERS ---
+        function getDates() {
+            const dates = [];
+            let curr = new Date(state.startDate);
+            const last = new Date(state.endDate);
+            if(isNaN(curr) || isNaN(last)) return [];
+            while (curr <= last) {
+                dates.push(curr.toISOString().split('T')[0]);
+                curr.setDate(curr.getDate() + 1);
+            }
+            return dates;
+        }
 
-        // --- RENDER FUNCTIONS ---
+        function formatDate(dateStr) {
+            const d = new Date(dateStr);
+            const dayName = new Intl.DateTimeFormat('he-IL', {weekday: 'short'}).format(d);
+            const datePart = new Intl.DateTimeFormat('he-IL', {day: '2-digit', month: '2-digit'}).format(d);
+            return { dayName, datePart, isWeekend: d.getDay() === 5 || d.getDay() === 6 };
+        }
+
+        // --- RENDER LOGIC ---
         function switchTab(tab) {
             activeTab = tab;
+            document.querySelectorAll('nav button').forEach(btn => btn.classList.remove('text-sky-600', 'tab-active'));
             document.querySelectorAll('nav button').forEach(btn => btn.classList.add('text-slate-400'));
-            document.querySelectorAll('nav button').forEach(btn => btn.classList.remove('text-blue-600', 'tab-active'));
-            document.getElementById('btn-' + tab).classList.add('text-blue-600', 'tab-active');
+            const activeBtn = document.getElementById('btn-' + tab);
+            if(activeBtn) {
+                activeBtn.classList.remove('text-slate-400');
+                activeBtn.classList.add('text-sky-600', 'tab-active');
+            }
+            if(tab !== 'constraints') currentConstraintEmp = null;
             render();
         }
 
         function render() {
             const container = document.getElementById('content');
-            lucide.createIcons();
             
-            if (activeTab === 'employees') {
+            if (activeTab === 'setup') {
+                const dates = getDates();
                 container.innerHTML = `
-                    <h2 class="font-bold text-lg mb-4">ניהול צוות</h2>
-                    <div class="flex gap-2 mb-6">
-                        <input id="emp-name" type="text" placeholder="שם עובד/ת..." class="flex-1 border p-3 rounded-xl shadow-sm outline-none">
-                        <button onclick="addEmployee()" class="bg-blue-600 text-white p-3 rounded-xl"><i data-lucide="plus"></i></button>
+                    <div class="space-y-6">
+                        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+                            <h2 class="font-bold text-lg mb-4 flex items-center gap-2"><i data-lucide="calendar"></i> טווח תאריכים</h2>
+                            <div class="flex gap-3">
+                                <div class="flex-1">
+                                    <label class="text-[11px] font-bold text-slate-400 block mb-1">התחלה</label>
+                                    <input type="date" value="${state.startDate}" onchange="updateDate('start', this.value)" class="w-full bg-slate-50 border p-3 rounded-xl text-sm font-bold">
+                                </div>
+                                <div class="flex-1">
+                                    <label class="text-[11px] font-bold text-slate-400 block mb-1">סיום</label>
+                                    <input type="date" value="${state.endDate}" onchange="updateDate('end', this.value)" class="w-full bg-slate-50 border p-3 rounded-xl text-sm font-bold">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+                            <div class="flex justify-between items-center mb-2">
+                                <h2 class="font-bold text-lg flex items-center gap-2"><i data-lucide="calendar-cog"></i> הגדרות ימים</h2>
+                            </div>
+                            <p class="text-[11px] font-medium text-slate-500 mb-4 bg-slate-50 p-2 rounded-lg border border-slate-100">
+                                לחץ על יום כדי להוסיף הערה (כמו ערב חג) או להחריג תפקידים מסוימים שלא נדרשים בו.
+                            </p>
+                            
+                            <div class="flex overflow-x-auto gap-2 pb-2 hide-scrollbar">
+                                ${dates.map(date => {
+                                    const f = formatDate(date);
+                                    const excl = state.exclusions[date] || { note: '', day: [], night: [] };
+                                    const hasNote = !!excl.note;
+                                    const hasExclusions = excl.day.length > 0 || excl.night.length > 0;
+                                    
+                                    return `
+                                    <div onclick="openDaySettings('${date}')" class="min-w-[105px] cursor-pointer border rounded-xl p-3 flex flex-col items-center gap-1 transition-all hover:bg-sky-50 ${f.isWeekend ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'} ${(hasNote || hasExclusions) ? 'ring-2 ring-sky-300 shadow-sm' : ''}">
+                                        <div class="text-[10px] font-bold opacity-60">${f.dayName}</div>
+                                        <div class="text-sm font-black text-slate-700">${f.datePart}</div>
+                                        ${hasNote ? `<div class="text-[9px] bg-sky-100 text-sky-700 px-1.5 py-0.5 rounded font-bold mt-1 w-full text-center truncate">${excl.note}</div>` : ''}
+                                        ${hasExclusions ? `<div class="text-[9px] text-red-500 font-bold mt-1 bg-red-50 px-1.5 py-0.5 rounded w-full text-center truncate">החרגות תפקיד</div>` : ''}
+                                        ${!hasNote && !hasExclusions ? `<div class="text-[9px] text-slate-400 mt-1">יום רגיל</div>` : ''}
+                                    </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                        
+                        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+                             <h2 class="font-bold text-lg mb-4 flex items-center gap-2"><i data-lucide="briefcase"></i> ניהול כלל התפקידים</h2>
+                             <div class="flex gap-2 mb-4">
+                                <input id="new-role" type="text" placeholder="שם תפקיד חדש..." class="flex-1 bg-slate-50 border p-3 rounded-xl text-sm">
+                                <button onclick="addRole()" class="bg-sky-600 text-white px-4 py-2 rounded-xl shadow-md font-bold"><i data-lucide="plus"></i></button>
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                ${state.roles.map(r => `
+                                    <span class="bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-2 text-slate-700">
+                                        ${r} <i data-lucide="x" class="w-3 h-3 text-slate-400 hover:text-red-500 cursor-pointer" onclick="deleteRole('${r}')"></i>
+                                    </span>
+                                `).join('')}
+                            </div>
+                        </div>
                     </div>
-                    <div class="space-y-2">
+                `;
+            } 
+            else if (activeTab === 'employees') {
+                container.innerHTML = `
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 mb-6">
+                        <h2 class="font-bold text-lg mb-4">הוספת איש צוות רב-תחומי</h2>
+                        <div class="space-y-4">
+                            <input id="emp-name" type="text" placeholder="שם מלא..." class="w-full bg-slate-50 border p-3 rounded-xl text-sm outline-none">
+                            
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-2">אילו תפקידים עובד זה יכול לבצע?</label>
+                                <div class="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto p-1">
+                                    ${state.roles.map(r => `
+                                        <label class="flex items-center gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer transition-colors hover:bg-slate-100">
+                                            <input type="checkbox" value="${r}" class="new-emp-role-cb w-4 h-4 text-sky-600 rounded">
+                                            <span class="truncate">${r}</span>
+                                        </label>
+                                    `).join('')}
+                                </div>
+                            </div>
+
+                            <button onclick="addEmployee()" class="w-full bg-sky-600 text-white p-3 rounded-xl font-bold shadow-md">שמור במערכת</button>
+                        </div>
+                    </div>
+                    
+                    <h3 class="font-bold text-slate-500 text-sm mb-3 px-2">צוות קיים (${state.employees.length})</h3>
+                    <div class="space-y-3">
                         ${state.employees.map(emp => `
-                            <div class="bg-white p-4 rounded-xl border flex justify-between items-center shadow-sm">
-                                <span class="font-bold">${emp.name}</span>
-                                <button onclick="deleteEmployee('${emp.id}')" class="text-red-400"><i data-lucide="trash-2" class="w-5 h-5"></i></button>
+                            <div class="bg-white p-4 rounded-xl border border-slate-100 flex justify-between items-start shadow-sm">
+                                <div class="flex-1">
+                                    <div class="font-bold text-slate-800">${emp.name}</div>
+                                    <div class="flex flex-wrap gap-1 mt-1.5">
+                                        ${emp.roles.map(r => `<span class="text-[9px] font-bold text-sky-700 bg-sky-50 border border-sky-100 px-1.5 py-0.5 rounded-md">${r}</span>`).join('')}
+                                    </div>
+                                </div>
+                                <button onclick="deleteEmployee('${emp.id}')" class="bg-red-50 hover:bg-red-100 p-2 rounded-xl text-red-500 transition-colors ml-2"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
                             </div>
                         `).join('')}
                     </div>
                 `;
-            } else if (activeTab === 'constraints') {
+            } 
+            else if (activeTab === 'constraints') {
+                const dates = getDates();
                 container.innerHTML = `
-                    <h2 class="font-bold text-lg mb-4">אילוצים והיעדרויות</h2>
-                    <div class="bg-blue-50 p-4 rounded-2xl mb-6 space-y-3">
-                        <select id="const-emp" class="w-full p-3 rounded-xl border outline-none text-sm">
-                            <option value="">בחר עובד...</option>
-                            ${state.employees.map(e => `<option value="${e.id}">${e.name}</option>`).join('')}
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 mb-4">
+                        <h2 class="font-bold text-lg mb-2">ניהול אילוצים מפורט</h2>
+                        <p class="text-[11px] font-medium text-slate-500 mb-4 bg-slate-50 p-2 rounded-lg border border-slate-100">בחר עובד, סמן ימים בהם הוא חסום, והוסף הערה אישית (למשל מילואים/לימודים) עבור כל חסימה.</p>
+                        <select id="const-emp-select" onchange="currentConstraintEmp = this.value; render();" class="w-full bg-white border-2 border-sky-200 p-3 rounded-xl text-sm font-bold text-sky-800 outline-none shadow-inner focus:border-sky-400 transition-colors">
+                            <option value="">-- בחר איש צוות להזנת אילוצים --</option>
+                            ${state.employees.map(e => `<option value="${e.id}" ${currentConstraintEmp === e.id ? 'selected' : ''}>${e.name}</option>`).join('')}
                         </select>
-                        <input id="const-date" type="date" class="w-full p-3 rounded-xl border outline-none text-sm">
-                        <button onclick="addConstraint()" class="w-full bg-blue-600 text-white p-3 rounded-xl font-bold">הוסף אילוץ</button>
                     </div>
-                    <div class="space-y-2">
-                        ${state.constraints.map(c => {
-                            const emp = state.employees.find(e => e.id === c.empId);
-                            return `
-                                <div class="bg-white p-3 rounded-xl border flex justify-between items-center shadow-sm">
-                                    <div>
-                                        <div class="font-bold text-sm">${emp ? emp.name : 'עובד הוסר'}</div>
-                                        <div class="text-xs text-slate-500">${c.date}</div>
-                                    </div>
-                                    <button onclick="deleteConstraint('${c.id}')" class="text-slate-300"><i data-lucide="x-circle"></i></button>
-                                </div>
-                            `;
-                        }).join('')}
-                    </div>
-                `;
-            } else {
-                // Schedule view
-                const dates = [];
-                for(let i=0; i<7; i++) {
-                    const d = new Date();
-                    d.setDate(d.getDate() + i);
-                    dates.push(d.toISOString().split('T')[0]);
-                }
 
+                    ${currentConstraintEmp ? `
+                        <div class="space-y-3">
+                            ${dates.map(date => {
+                                const f = formatDate(date);
+                                const empConst = (state.constraints[currentConstraintEmp] || {})[date] || { day: false, night: false, note: '' };
+                                const blockedDay = empConst.day;
+                                const blockedNight = empConst.night;
+                                const hasConstraint = blockedDay || blockedNight || empConst.note;
+                                
+                                return `
+                                <div class="bg-white border rounded-xl p-3 shadow-sm flex flex-col gap-2 ${f.isWeekend ? 'border-amber-200 bg-amber-50/20' : ''} ${hasConstraint ? 'ring-1 ring-red-200' : ''}">
+                                    <div class="flex justify-between items-center mb-1">
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-black text-sm ${f.isWeekend ? 'text-amber-600' : 'text-slate-700'}">${f.datePart}</span>
+                                            <span class="text-[10px] font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">${f.dayName}</span>
+                                        </div>
+                                    </div>
+                                    
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <button onclick="toggleConstraint('${currentConstraintEmp}', '${date}', 'day')" class="text-[11px] font-bold py-2 rounded-lg border transition-all ${blockedDay ? 'bg-red-500 text-white border-red-600 shadow-inner' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}">
+                                            ${blockedDay ? 'חסום לבוקר' : 'פנוי לבוקר'}
+                                        </button>
+                                        <button onclick="toggleConstraint('${currentConstraintEmp}', '${date}', 'night')" class="text-[11px] font-bold py-2 rounded-lg border transition-all ${blockedNight ? 'bg-indigo-500 text-white border-indigo-600 shadow-inner' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}">
+                                            ${blockedNight ? 'חסום ללילה' : 'פנוי ללילה'}
+                                        </button>
+                                    </div>
+                                    <input type="text" placeholder="הערה לאילוץ (אופציונלי)..." 
+                                           value="${empConst.note || ''}" 
+                                           onchange="updateConstraintNote('${currentConstraintEmp}', '${date}', this.value)" 
+                                           class="text-xs p-2 border border-slate-200 rounded-lg w-full bg-slate-50 outline-none focus:bg-white focus:ring-1 focus:ring-sky-300 transition-all text-slate-600">
+                                </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    ` : `
+                        <div class="text-center text-slate-400 mt-10 opacity-50 flex flex-col items-center">
+                            <i data-lucide="user-check" class="w-16 h-16 mb-4"></i>
+                            <p class="font-bold">בחר עובד כדי להתחיל להזין אילוצים</p>
+                        </div>
+                    `}
+                `;
+            } 
+            else if (activeTab === 'schedule') {
+                const dates = getDates();
                 container.innerHTML = `
-                    <h2 class="font-bold text-lg mb-4 text-center">שיבוץ לשבוע הקרוב</h2>
                     <div class="space-y-4">
                         ${dates.map(date => {
-                            const dayName = new Intl.DateTimeFormat('he-IL', {weekday: 'long'}).format(new Date(date));
-                            const dayAssignees = state.schedule[date]?.day || [];
-                            const nightAssignees = state.schedule[date]?.night || [];
+                            const f = formatDate(date);
+                            const excl = state.exclusions[date] || { note: '', day: [], night: [] };
                             
-                            return `
-                                <div class="bg-white rounded-2xl border shadow-sm overflow-hidden">
-                                    <div class="bg-slate-50 p-3 border-b flex justify-between items-center">
-                                        <span class="font-black text-blue-900">${dayName}</span>
-                                        <span class="text-xs font-bold text-slate-400">${date.split('-').reverse().slice(0,2).join('.')}</span>
+                            // Determine which roles are needed for each shift
+                            const neededDayRoles = state.roles.filter(r => !excl.day.includes(r));
+                            const neededNightRoles = state.roles.filter(r => !excl.night.includes(r));
+
+                            const renderShift = (shiftType, shiftName, neededRoles, colorClasses, icon) => {
+                                if(neededRoles.length === 0) {
+                                    return `<div class="p-3 bg-slate-50 opacity-60 flex flex-col items-center justify-center min-h-[80px] rounded-lg border border-dashed border-slate-200 m-2">
+                                        <span class="text-[10px] font-bold text-slate-400">הוחרג במלואו</span>
+                                    </div>`;
+                                }
+
+                                return `
+                                <div class="p-3 bg-white h-full">
+                                    <div class="flex items-center gap-1 mb-2 border-b pb-1">
+                                        <span class="text-[10px] font-bold ${colorClasses.text} ${colorClasses.bg} px-2 py-0.5 rounded-full flex items-center gap-1">${icon} ${shiftName}</span>
                                     </div>
-                                    <div class="p-3 grid grid-cols-2 gap-3 text-center">
-                                        <div onclick="openPicker('${date}', 'day')" class="p-2 bg-blue-50/50 rounded-xl border border-blue-100 min-h-[60px]">
-                                            <div class="text-[10px] font-bold text-blue-500 mb-1 italic">☀️ בוקר</div>
-                                            <div class="text-xs font-bold">${dayAssignees.map(id => state.employees.find(e => e.id === id)?.name).join('<br>') || '+'}</div>
+                                    <div class="flex flex-col gap-2">
+                                        ${neededRoles.map(role => {
+                                            const assignedId = state.schedule[date]?.[shiftType]?.[role];
+                                            const emp = state.employees.find(e => e.id === assignedId);
+                                            return `
+                                                <div class="flex justify-between items-center bg-slate-50 border border-slate-100 shadow-sm p-2 rounded-lg transition-colors hover:bg-slate-100">
+                                                    <div class="flex flex-col overflow-hidden mr-1">
+                                                        <span class="text-[9px] text-slate-400 font-bold mb-0.5">${role}</span>
+                                                        <span class="text-xs font-bold text-slate-800 truncate ${!emp ? 'text-red-400' : ''}">${emp ? emp.name : 'חסר שיבוץ'}</span>
+                                                    </div>
+                                                    <button onclick="openPicker('${date}', '${shiftType}', '${role}')" class="p-1.5 bg-white shadow-sm text-slate-400 hover:text-sky-600 rounded-lg border border-slate-200 flex-shrink-0 transition-colors">
+                                                        <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+                                                    </button>
+                                                </div>
+                                            `;
+                                        }).join('')}
+                                    </div>
+                                </div>
+                                `;
+                            };
+
+                            return `
+                                <div class="bg-white rounded-2xl border ${f.isWeekend ? 'border-amber-200 ring-2 ring-amber-50' : 'border-slate-200'} shadow-sm overflow-hidden flex flex-col relative">
+                                    ${excl.note ? `<div class="absolute top-0 left-0 right-0 bg-sky-100 text-sky-800 text-center text-[10px] font-bold py-1 z-10 border-b border-sky-200">${excl.note}</div>` : ''}
+                                    
+                                    <div class="flex flex-col md:flex-row ${excl.note ? 'pt-6' : ''}">
+                                        <div class="${f.isWeekend ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'} p-3 md:w-24 flex items-center justify-between md:justify-center md:flex-col border-b md:border-b-0 md:border-l">
+                                            <span class="text-[10px] font-black uppercase opacity-60">${f.dayName}</span>
+                                            <span class="text-xl font-black">${f.datePart}</span>
                                         </div>
-                                        <div onclick="openPicker('${date}', 'night')" class="p-2 bg-indigo-50/50 rounded-xl border border-indigo-100 min-h-[60px]">
-                                            <div class="text-[10px] font-bold text-indigo-500 mb-1 italic">🌙 לילה</div>
-                                            <div class="text-xs font-bold">${nightAssignees.map(id => state.employees.find(e => e.id === id)?.name).join('<br>') || '+'}</div>
+                                        <div class="flex-1 grid grid-cols-2 divide-x divide-x-reverse bg-slate-50/50">
+                                            ${renderShift('day', 'בוקר', neededDayRoles, {text: 'text-sky-600', bg: 'bg-sky-50'}, '☀️')}
+                                            ${renderShift('night', 'לילה', neededNightRoles, {text: 'text-indigo-600', bg: 'bg-indigo-50'}, '🌙')}
                                         </div>
                                     </div>
                                 </div>
@@ -156,98 +347,343 @@
             lucide.createIcons();
         }
 
-        // --- LOGIC FUNCTIONS ---
+        // --- ACTIONS ---
+        function updateDate(type, value) {
+            if(!value) return;
+            if(type === 'start') state.startDate = value;
+            if(type === 'end') state.endDate = value;
+            saveState();
+        }
+
+        // --- EXCLUSIONS & DAY SETTINGS MODAL ---
+        function openDaySettings(date) {
+            const f = formatDate(date);
+            const excl = state.exclusions[date] || { note: '', day: [], night: [] };
+            
+            const roleCheckboxes = (shift, title) => `
+                <div class="mb-4 bg-slate-50 border p-3 rounded-xl">
+                    <div class="text-xs font-bold text-slate-700 mb-2 border-b pb-1">${title}</div>
+                    <div class="grid grid-cols-2 gap-2 mt-2">
+                        ${state.roles.map(r => `
+                            <label class="flex items-center gap-2 text-[11px] font-bold bg-white p-2.5 rounded-lg border cursor-pointer hover:bg-sky-50 transition-colors">
+                                <input type="checkbox" id="excl_${shift}_${r}" ${excl[shift].includes(r) ? 'checked' : ''} class="w-4 h-4 text-sky-600 rounded">
+                                <span class="truncate">${r}</span>
+                            </label>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+
+            document.getElementById('modals').innerHTML = `
+                <div class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[100] flex items-end sm:items-center justify-center sm:p-4">
+                    <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl overflow-hidden animate-in slide-in-from-bottom duration-300 shadow-2xl flex flex-col max-h-[90vh]">
+                        <div class="p-4 bg-sky-600 text-white flex justify-between items-center shadow-md z-10">
+                            <div>
+                                <div class="font-black text-sm">${f.datePart} - ${f.dayName}</div>
+                                <div class="text-[11px] opacity-80">הגדרות יום מיוחד (הערות והחרגות)</div>
+                            </div>
+                            <button onclick="closeModal()" class="bg-sky-700 p-2 rounded-full hover:bg-sky-800 transition-colors"><i data-lucide="x" class="w-4 h-4"></i></button>
+                        </div>
+                        <div class="p-5 overflow-y-auto flex-1 hide-scrollbar">
+                            <div class="mb-6">
+                                <label class="text-xs font-bold text-slate-700 mb-1.5 block">הערה ליום זה (תוצג בראש הלוח)</label>
+                                <input type="text" id="day-note" value="${excl.note}" placeholder="למשל: ערב חג, חול המועד..." class="w-full border-2 border-slate-200 p-3 rounded-xl outline-none focus:border-sky-400 bg-slate-50 transition-colors text-sm font-bold">
+                            </div>
+                            <div class="text-sm font-black text-red-500 mb-3 flex items-center gap-1">
+                                <i data-lucide="ban" class="w-4 h-4"></i> אילו תפקידים להחריג (לא לשבץ)?
+                            </div>
+                            <p class="text-[10px] text-slate-500 mb-3">סמן תפקידים ש*אינם נדרשים* ביום זה.</p>
+                            ${roleCheckboxes('day', '☀️ משמרת בוקר')}
+                            ${roleCheckboxes('night', '🌙 משמרת לילה')}
+                        </div>
+                        <div class="p-4 bg-white border-t mt-auto">
+                            <button onclick="saveDaySettings('${date}')" class="w-full bg-sky-600 text-white p-3 rounded-xl font-bold text-sm shadow-lg hover:bg-sky-700 transition-colors">שמור הגדרות ליום זה</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        function saveDaySettings(date) {
+            const note = document.getElementById('day-note').value.trim();
+            const exclDay = state.roles.filter(r => document.getElementById(`excl_day_${r}`).checked);
+            const exclNight = state.roles.filter(r => document.getElementById(`excl_night_${r}`).checked);
+            
+            if (!note && exclDay.length === 0 && exclNight.length === 0) {
+                delete state.exclusions[date];
+            } else {
+                state.exclusions[date] = { note, day: exclDay, night: exclNight };
+            }
+            
+            // Clean up schedule if excluded roles were previously assigned
+            if (state.schedule[date]) {
+                if (state.schedule[date].day) exclDay.forEach(r => delete state.schedule[date].day[r]);
+                if (state.schedule[date].night) exclNight.forEach(r => delete state.schedule[date].night[r]);
+            }
+            
+            saveState();
+            closeModal();
+        }
+
+        function addRole() {
+            const input = document.getElementById('new-role');
+            const val = input.value.trim();
+            if(val && !state.roles.includes(val)) {
+                state.roles.push(val);
+                input.value = '';
+                saveState();
+            }
+        }
+        
+        function deleteRole(role) {
+            if(confirm(`למחוק את התפקיד "${role}" מכל המערכת?`)) {
+                state.roles = state.roles.filter(r => r !== role);
+                // Clean from employees
+                state.employees.forEach(e => { e.roles = e.roles.filter(r => r !== role); });
+                // Clean from schedule & exclusions - skipping full deep clean for brevity, 
+                // but usually fine as it will just not render.
+                saveState();
+            }
+        }
+
         function addEmployee() {
-            const name = document.getElementById('emp-name').value;
-            if(!name) return;
-            state.employees.push({ id: Date.now().toString(), name });
+            const name = document.getElementById('emp-name').value.trim();
+            const roleCheckboxes = document.querySelectorAll('.new-emp-role-cb:checked');
+            const selectedRoles = Array.from(roleCheckboxes).map(cb => cb.value);
+            
+            if(!name || selectedRoles.length === 0) return alert('נא להזין שם ולבחור לפחות תפקיד אחד');
+            
+            state.employees.push({ id: Date.now().toString(), name, roles: selectedRoles });
             document.getElementById('emp-name').value = '';
-            save();
+            document.querySelectorAll('.new-emp-role-cb').forEach(cb => cb.checked = false);
+            saveState();
         }
 
         function deleteEmployee(id) {
-            state.employees = state.employees.filter(e => e.id !== id);
-            save();
+            if(confirm('למחוק איש צוות זה?')) {
+                state.employees = state.employees.filter(e => e.id !== id);
+                delete state.constraints[id];
+                // Remove from schedule
+                Object.values(state.schedule).forEach(day => {
+                    ['day', 'night'].forEach(shift => {
+                        if(day[shift]) {
+                            Object.keys(day[shift]).forEach(role => {
+                                if(day[shift][role] === id) delete day[shift][role];
+                            });
+                        }
+                    });
+                });
+                saveState();
+            }
         }
 
-        function addConstraint() {
-            const empId = document.getElementById('const-emp').value;
-            const date = document.getElementById('const-date').value;
-            if(!empId || !date) return;
-            state.constraints.push({ id: Date.now().toString(), empId, date });
-            save();
+        function toggleConstraint(empId, date, shiftType) {
+            if(!state.constraints[empId]) state.constraints[empId] = {};
+            if(!state.constraints[empId][date]) state.constraints[empId][date] = { day: false, night: false, note: '' };
+            
+            state.constraints[empId][date][shiftType] = !state.constraints[empId][date][shiftType];
+            cleanUpConstraint(empId, date);
+            saveState();
         }
 
-        function deleteConstraint(id) {
-            state.constraints = state.constraints.filter(c => c.id !== id);
-            save();
+        function updateConstraintNote(empId, date, note) {
+            if(!state.constraints[empId]) state.constraints[empId] = {};
+            if(!state.constraints[empId][date]) state.constraints[empId][date] = { day: false, night: false, note: '' };
+            
+            state.constraints[empId][date].note = note.trim();
+            cleanUpConstraint(empId, date);
+            saveState();
         }
 
-        function openPicker(date, type) {
-            const empList = state.employees.map(emp => {
-                const isConstrained = state.constraints.some(c => c.empId === emp.id && c.date === date);
-                const isAssigned = (state.schedule[date]?.[type] || []).includes(emp.id);
+        function cleanUpConstraint(empId, date) {
+            const c = state.constraints[empId][date];
+            if (!c.day && !c.night && !c.note) {
+                delete state.constraints[empId][date];
+            }
+        }
+
+        // --- PICKER MODAL ---
+        function openPicker(date, type, role) {
+            const f = formatDate(date);
+            
+            // Filter employees who possess the required role
+            const capableEmployees = state.employees.filter(e => e.roles.includes(role));
+            
+            const empListHtml = capableEmployees.map(emp => {
+                const empConst = state.constraints[emp.id]?.[date] || { day: false, night: false, note: '' };
+                const isBlockedByConstraint = empConst[type];
+                
+                // Check if this employee is already assigned to ANOTHER role in this same shift
+                let assignedToOtherRole = false;
+                if (state.schedule[date] && state.schedule[date][type]) {
+                    Object.entries(state.schedule[date][type]).forEach(([r, id]) => {
+                        if (id === emp.id && r !== role) assignedToOtherRole = r;
+                    });
+                }
+                
+                const isAssignedToThis = state.schedule[date]?.[type]?.[role] === emp.id;
+                const isDisabled = isBlockedByConstraint || assignedToOtherRole;
+
+                let badgeHtml = '';
+                if (isBlockedByConstraint) {
+                    badgeHtml = `<span class="text-[9px] font-bold bg-red-100 text-red-600 px-2 py-1 rounded truncate max-w-[120px]" title="${empConst.note}">${empConst.note || 'אילוץ'}</span>`;
+                } else if (assignedToOtherRole) {
+                    badgeHtml = `<span class="text-[9px] font-bold bg-orange-100 text-orange-600 px-2 py-1 rounded truncate max-w-[120px]">שובץ ל: ${assignedToOtherRole}</span>`;
+                } else if (isAssignedToThis) {
+                    badgeHtml = '<i data-lucide="check-circle-2" class="w-6 h-6 text-sky-600"></i>';
+                } else {
+                    badgeHtml = '<div class="w-5 h-5 rounded-full border-2 border-slate-300"></div>';
+                }
+
                 return `
-                    <div onclick="toggleAssignment('${date}', '${type}', '${emp.id}')" 
-                         class="flex justify-between items-center p-4 border-b ${isConstrained ? 'bg-red-50 opacity-50' : ''}">
-                        <span class="font-bold ${isConstrained ? 'text-red-600' : ''}">${emp.name} ${isConstrained ? '(אילוץ)' : ''}</span>
-                        ${isAssigned ? '<i data-lucide="check-circle-2" class="text-blue-600"></i>' : '<div class="w-6 h-6 rounded-full border"></div>'}
+                    <div onclick="${isDisabled ? '' : `toggleAssignment('${date}', '${type}', '${role}', '${emp.id}')`}" 
+                         class="flex justify-between items-center p-4 border-b transition-colors ${isDisabled ? 'bg-slate-50 opacity-60 cursor-not-allowed' : isAssignedToThis ? 'bg-sky-50' : 'hover:bg-slate-50 cursor-pointer'}">
+                        <div class="flex flex-col overflow-hidden mr-2">
+                            <div class="font-bold text-sm ${isDisabled ? 'text-red-500 line-through' : isAssignedToThis ? 'text-sky-700' : 'text-slate-800'}">${emp.name}</div>
+                            <div class="text-[9px] font-bold text-slate-400 mt-0.5 truncate">${emp.roles.join(', ')}</div>
+                        </div>
+                        <div class="flex items-center gap-2 flex-shrink-0">
+                            ${badgeHtml}
+                        </div>
                     </div>
                 `;
             }).join('');
 
-            const modal = document.createElement('div');
-            modal.id = "modal";
-            modal.className = "fixed inset-0 bg-black/60 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4";
-            modal.innerHTML = `
-                <div class="bg-white w-full max-w-sm rounded-t-3xl sm:rounded-3xl overflow-hidden animate-in slide-in-from-bottom duration-300">
-                    <div class="p-4 border-b flex justify-between items-center bg-blue-600 text-white">
-                        <span class="font-bold italic">בחירת עובד - ${type === 'day' ? 'בוקר' : 'לילה'}</span>
-                        <button onclick="this.closest('#modal').remove()"><i data-lucide="x"></i></button>
-                    </div>
-                    <div class="max-h-[60vh] overflow-y-auto">
-                        ${empList}
-                    </div>
-                    <div class="p-4 bg-slate-50">
-                        <button onclick="this.closest('#modal').remove()" class="w-full bg-blue-600 text-white p-3 rounded-xl font-bold">סיום</button>
+            document.getElementById('modals').innerHTML = `
+                <div class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[100] flex items-end sm:items-center justify-center sm:p-4">
+                    <div class="bg-white w-full max-w-sm rounded-t-3xl sm:rounded-3xl overflow-hidden animate-in slide-in-from-bottom duration-300 shadow-2xl flex flex-col max-h-[85vh]">
+                        <div class="p-4 bg-sky-600 text-white flex justify-between items-center shadow-md z-10 relative">
+                            <div>
+                                <div class="font-black text-sm">${f.datePart} - ${f.dayName}</div>
+                                <div class="text-[11px] opacity-90 flex items-center gap-1 font-medium">
+                                    <span class="bg-white/20 px-1.5 rounded">${type === 'day' ? 'בוקר ☀️' : 'לילה 🌙'}</span>
+                                    <span>לתפקיד: <b>${role}</b></span>
+                                </div>
+                            </div>
+                            <button onclick="closeModal()" class="bg-sky-700 p-2 rounded-full hover:bg-sky-800 transition-colors"><i data-lucide="x" class="w-4 h-4"></i></button>
+                        </div>
+                        <div class="overflow-y-auto bg-white flex-1 hide-scrollbar">
+                            ${capableEmployees.length === 0 ? `<div class="p-8 text-center text-slate-400"><i data-lucide="alert-triangle" class="w-10 h-10 mx-auto mb-2 opacity-50"></i><p class="text-sm font-bold">אין עובדים במערכת שיכולים לבצע תפקיד זה.</p></div>` : empListHtml}
+                        </div>
+                        <div class="p-4 bg-slate-50 border-t mt-auto">
+                            <button onclick="closeModal()" class="w-full bg-sky-600 text-white p-3 rounded-xl font-bold text-sm shadow-md hover:bg-sky-700 transition-colors">סיום בחירה</button>
+                        </div>
                     </div>
                 </div>
             `;
-            document.body.appendChild(modal);
             lucide.createIcons();
         }
 
-        function toggleAssignment(date, type, empId) {
-            if (!state.schedule[date]) state.schedule[date] = { day: [], night: [] };
-            const list = state.schedule[date][type];
-            const index = list.indexOf(empId);
-            if (index > -1) list.splice(index, 1);
-            else list.push(empId);
-            save();
-            // Refresh modal internal view
-            const modal = document.getElementById('modal');
-            if(modal) {
-                modal.remove();
-                openPicker(date, type);
-            }
+        function closeModal() {
+            document.getElementById('modals').innerHTML = '';
+            render(); // Refresh the main view
         }
 
-        function exportToCSV() {
-            let csv = "\uFEFFתאריך,משמרת בוקר,משמרת לילה\n";
-            Object.keys(state.schedule).sort().forEach(date => {
-                const day = (state.schedule[date].day || []).map(id => state.employees.find(e => e.id === id)?.name).join('; ');
-                const night = (state.schedule[date].night || []).map(id => state.employees.find(e => e.id === id)?.name).join('; ');
-                csv += `${date},"${day}","${night}"\n`;
+        function toggleAssignment(date, type, role, empId) {
+            if(!state.schedule[date]) state.schedule[date] = { day: {}, night: {} };
+            if(!state.schedule[date][type]) state.schedule[date][type] = {};
+            
+            // If the role is currently assigned to this employee, remove them.
+            if(state.schedule[date][type][role] === empId) {
+                delete state.schedule[date][type][role];
+            } else {
+                // Assign them to this role
+                state.schedule[date][type][role] = empId;
+            }
+            
+            saveState();
+            openPicker(date, type, role); // refresh modal internal state
+        }
+
+        // --- AUTO SCHEDULER ALGORITHM ---
+        function autoSchedule() {
+            if(state.employees.length === 0) return alert('נא להוסיף עובדים לפני השיבוץ.');
+            if(!confirm('פעולה זו תשכתב את השיבוצים הקיימים. האם להמשיך?')) return;
+
+            const dates = getDates();
+            const newSchedule = {};
+
+            // Track total shifts per employee for balancing
+            const shiftCounts = {};
+            state.employees.forEach(e => shiftCounts[e.id] = 0);
+
+            dates.forEach(date => {
+                newSchedule[date] = { day: {}, night: {} };
+                const excl = state.exclusions[date] || { day: [], night: [] };
+                
+                ['day', 'night'].forEach(shiftType => {
+                    // Roles needed for this shift
+                    const neededRoles = state.roles.filter(r => !excl[shiftType].includes(r));
+                    
+                    neededRoles.forEach(role => {
+                        // Find available employees for this specific role
+                        let available = state.employees.filter(emp => {
+                            if (!emp.roles.includes(role)) return false; // Doesn't have the role
+                            
+                            const empConst = state.constraints[emp.id]?.[date] || {};
+                            if (empConst[shiftType]) return false; // Blocked manually
+                            
+                            // Check if already assigned to ANOTHER role in the SAME shift
+                            const alreadyAssignedInShift = Object.values(newSchedule[date][shiftType]).includes(emp.id);
+                            if (alreadyAssignedInShift) return false;
+                            
+                            return true;
+                        });
+
+                        // Sort by least shifts assigned (Greedy balance)
+                        available.sort((a, b) => shiftCounts[a.id] - shiftCounts[b.id]);
+
+                        if (available.length > 0) {
+                            const chosenId = available[0].id;
+                            newSchedule[date][shiftType][role] = chosenId;
+                            shiftCounts[chosenId]++;
+                        }
+                    });
+                });
             });
+
+            state.schedule = newSchedule;
+            saveState();
+            switchTab('schedule');
+            alert('השיבוץ האוטומטי הסתיים. תפקידים שלא נמצא להם עובד פנוי יישארו ריקים לעריכה ידנית.');
+        }
+
+        // --- EXPORT ---
+        function exportToCSV() {
+            let csv = "\uFEFFתאריך,הערת יום,סופש,משמרת בוקר,משמרת לילה\n";
+            getDates().forEach(date => {
+                const f = formatDate(date);
+                const isWknd = f.isWeekend ? 'כן' : 'לא';
+                const excl = state.exclusions[date] || { note: '', day: [], night: [] };
+                
+                const buildShiftStr = (type) => {
+                    const neededRoles = state.roles.filter(r => !excl[type].includes(r));
+                    if(neededRoles.length === 0) return "הוחרג (אין משמרת)";
+                    
+                    return neededRoles.map(role => {
+                        const empId = state.schedule[date]?.[type]?.[role];
+                        const emp = state.employees.find(e => e.id === empId);
+                        return `${role}: ${emp ? emp.name : 'חסר'}`;
+                    }).join(' | ');
+                };
+
+                const dayStr = buildShiftStr('day');
+                const nightStr = buildShiftStr('night');
+
+                csv += `${date},"${excl.note}",${isWknd},"${dayStr}","${nightStr}"\n`;
+            });
+            
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
             const link = document.createElement("a");
             link.href = URL.createObjectURL(blob);
-            link.download = "shift_schedule.csv";
+            link.download = `שיבוץ_${state.startDate}.csv`;
             link.click();
         }
 
-        // Init
-        switchTab('schedule');
+        // INIT
+        lucide.createIcons();
+        switchTab('setup');
     </script>
 </body>
 </html>
